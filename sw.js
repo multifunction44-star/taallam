@@ -32,7 +32,8 @@ function networkFirst(request) {
       caches.match(request, { ignoreSearch: true }).then(c => { if (c) done(c); });
     }, WAIT_MS);
 
-    fetch(request).then(res => {
+    // cache:'no-cache' يتجاوز ذاكرة المتصفح المؤقتة (GitHub Pages يحتفظ بالملف ~10 دقائق)
+    fetch(request.url, { cache: 'no-cache' }).then(res => {
       clearTimeout(timer);
       if (res && res.status === 200 && res.type === 'basic') {
         const copy = res.clone();
