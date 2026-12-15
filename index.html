@@ -302,14 +302,14 @@ const ENGINE = (() => {
 // طابور المزامنة (أفضل جهد) — كل شيء يُحفظ محليًا أولًا
 const SYNC = (() => {
   // ⚠️ استبدل هاتين القيمتين بعد نشر Apps Script
-  const ENDPOINT = '__GAS_URL__';
+  const ENDPOINT = '__https://script.google.com/macros/s/AKfycbwlcogbVVJPI2Dj3DoFYDkN3-PTsja5pEq91_GlVYKwluwDWBk6UvQsMlYr0Ltd6Vzw3w/exec__';
   const TOKEN    = '__TOKEN__';
 
   const DEVICE_KEY = 'taallam_device_id';
   let draining = false;
 
   function configured() {
-    return ENDPOINT.indexOf('__') !== 0 && TOKEN.indexOf('__') !== 0;
+    return ENDPOINT.indexOf('__') !== 0 && TOKEN.indexOf('•	__LearningandCreativity2027__') !== 0;
   }
 
   function deviceId() {
