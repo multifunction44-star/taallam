@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2563eb">
+  <title>تعلّم | Ta'allam</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+* { box-sizing: border-box; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  margin: 0; background: #f8fafc; color: #0f172a;
+}
+#app { max-width: 640px; margin: 0 auto; padding: 16px; }
+.screen { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.screen.center { text-align: center; }
+h1 { margin: 0 0 8px; font-size: 24px; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+.muted { color: #64748b; }
+.btn { background: #2563eb; color: #fff; border: 0; padding: 10px 16px;
+       border-radius: 8px; font-size: 15px; cursor: pointer; font-family: inherit; }
+.btn:active { transform: translateY(1px); }
+.btn.small { padding: 6px 10px; font-size: 13px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.section { margin-top: 20px; }
+.card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+.card-title { font-weight: 600; margin-bottom: 6px; }
+.card-bar { background: #e2e8f0; height: 6px; border-radius: 3px; overflow: hidden; }
+.card-bar-fill { background: #2563eb; height: 100%; transition: width .3s; }
+.card-meta { margin-top: 6px; font-size: 12px; color: #64748b; }
+.progress { height: 6px; background: #e2e8f0; border-radius: 3px; margin-bottom: 16px; overflow: hidden; }
+.progress-bar { height: 100%; background: #2563eb; }
+.qtext { font-size: 22px; font-weight: 700; text-align: center; margin: 16px 0; }
+.options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.option { padding: 16px; font-size: 18px; border: 2px solid #e2e8f0; background: #fff;
+          border-radius: 8px; cursor: pointer; font-family: inherit; }
+.option:active { background: #eff6ff; border-color: #2563eb; }
+.offline-banner { background: #fef3c7; color: #92400e; padding: 8px; border-radius: 6px;
+                  text-align: center; margin-bottom: 12px; font-size: 13px; }
+.offline-banner:empty { display: none; }
+.actions { margin-top: 20px; display: flex; flex-direction: column; gap: 8px; }
+.flash { position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+         padding: 10px 20px; border-radius: 8px; color: #fff; font-weight: 600; z-index: 100; }
+.flash.ok { background: #16a34a; }
+.flash.err { background: #dc2626; }
+
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+const DB = (() => {
+  const DB_NAME = 'taallam';
+  const DB_VERSION = 1;
+  let db = null;
+  const STORES = {
+    profile: { keyPath: 'id' },
+    mastery: { keyPath: 'skill_id' },
+    events:  { keyPath: 'id', autoIncrement: true },
+    content: { keyPath: 'pack_id' },
+  };
+  function open() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const d = e.target.result;
+        Object.entries(STORES).forEach(([name, cfg]) => {
+          if (!d.objectStoreNames.contains(name)) {
+            d.createObjectStore(name, { keyPath: cfg.keyPath, autoIncrement: !!cfg.autoIncrement });
+          }
+        });
+      };
+      req.onsuccess = () => { db = req.result; resolve(db); };
+      req.onerror = () => reject(req.error);
+    });
+  }
+  function store(name, mode = 'readonly') {
+    return db.transaction(name, mode).objectStore(name);
+  }
+  function p(req) {
+    return new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return {
+    async init() { if (!db) await open(); return db; },
+    get: (s, k) => p(store(s).get(k)),
+    put: (s, v) => p(store(s, 'readwrite').put(v)),
+    getAll: (s) => p(store(s).getAll()),
+    delete: (s, k) => p(store(s, 'readwrite').delete(k)),
+  };
+})();
+
+
+const I18N = (() => {
+  const dict = {
+    ar: {
+      app_title: 'تعلّم',
+      welcome: 'مرحبًا بك',
+      choose_lang: 'اختر اللغة',
+      diagnostic: 'اختبار المستوى',
+      home: 'الرئيسية',
+      back: 'رجوع',
+      next: 'التالي',
+      correct: 'أحسنت!',
+      wrong: 'حاول مرة أخرى',
+      continue: 'متابعة',
+      sync_now: 'مزامنة الآن',
+      synced: 'تمت المزامنة',
+      offline: 'أنت غير متصل — تقدمك محفوظ محليًا',
+      math: 'الرياضيات',
+      reading: 'القراءة',
+      counting: 'العدّ',
+      addition_10: 'الجمع حتى 10',
+      subtraction_10: 'الطرح حتى 10',
+      addition_20: 'الجمع حتى 20',
+      reading_letters: 'الحروف',
+      mastered: 'متقن',
+      in_progress: 'قيد التقدم',
+      locked: 'مغلق',
+      settings: 'الإعدادات',
+      language: 'اللغة',
+      sync_failed: 'فشلت المزامنة',
+      start_learning: 'ابدأ التعلم',
+      available: 'متاح',
+      sync_not_set: 'المزامنة غير مفعّلة بعد',
+      nothing_to_sync: 'لا يوجد ما يُزامَن',
+      storage_error: 'تعذّر فتح التخزين المحلي. جرّب متصفحًا آخر أو أوقف وضع التصفح الخاص.',
+    },
+    en: {
+      app_title: "Ta'allam",
+      welcome: 'Welcome',
+      choose_lang: 'Choose language',
+      diagnostic: 'Placement test',
+      home: 'Home',
+      back: 'Back',
+      next: 'Next',
+      correct: 'Well done!',
+      wrong: 'Try again',
+      continue: 'Continue',
+      sync_now: 'Sync now',
+      synced: 'Synced',
+      offline: "You're offline — progress saved locally",
+      math: 'Mathematics',
+      reading: 'Reading',
+      counting: 'Counting',
+      addition_10: 'Addition up to 10',
+      subtraction_10: 'Subtraction up to 10',
+      addition_20: 'Addition up to 20',
+      reading_letters: 'Letters',
+      mastered: 'Mastered',
+      in_progress: 'In progress',
+      locked: 'Locked',
+      settings: 'Settings',
+      language: 'Language',
+      sync_failed: 'Sync failed',
+      start_learning: 'Start learning',
+      available: 'Available',
+      sync_not_set: 'Sync is not configured yet',
+      nothing_to_sync: 'Nothing to sync',
+      storage_error: 'Local storage could not be opened. Try another browser or turn off private mode.',
+    },
+  };
+  let lang = 'ar';
+  return {
+    t: (key) => (dict[lang] && dict[lang][key]) || key,
+    setLang(l) {
+      lang = l;
+      document.documentElement.lang = l;
+      document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr';
+    },
+    getLang: () => lang,
+  };
+})();
+
+
+const CONTENT = (() => {
+  const skills = [
+    { id: 'count',   subject: 'math',    title_key: 'counting',       prereqs: [],         difficulty: 0.2 },
+    { id: 'add10',   subject: 'math',    title_key: 'addition_10',    prereqs: ['count'],  difficulty: 0.35 },
+    { id: 'sub10',   subject: 'math',    title_key: 'subtraction_10', prereqs: ['count'],  difficulty: 0.4 },
+    { id: 'add20',   subject: 'math',    title_key: 'addition_20',    prereqs: ['add10'],  difficulty: 0.55 },
+    { id: 'letters', subject: 'reading', title_key: 'reading_letters',prereqs: [],         difficulty: 0.2 },
+  ];
+  const lessons = {
+    count: {
+      steps: [
+        { type: 'text', ar: 'العدّ هو أن نقول الأرقام واحدًا تلو الآخر: ١، ٢، ٣، ٤، ٥...', en: 'Counting means saying numbers one after another: 1, 2, 3, 4, 5...' },
+        { type: 'demo', ar: '🍎 🍎 🍎  = ٣', en: '🍎 🍎 🍎  = 3' },
+      ],
+    },
+    add10: {
+      steps: [
+        { type: 'text', ar: 'الجمع يعني ضمّ مجموعتين معًا. مثال: 2 + 3 = 5', en: 'Addition means combining two groups. Example: 2 + 3 = 5' },
+        { type: 'demo', ar: '🍎🍎  +  🍎🍎🍎  =  🍎🍎🍎🍎🍎', en: '🍎🍎  +  🍎🍎🍎  =  🍎🍎🍎🍎🍎' },
+      ],
+    },
+    sub10: {
+      steps: [
+        { type: 'text', ar: 'الطرح يعني الأخذ من مجموعة. مثال: 5 − 2 = 3', en: 'Subtraction means taking away. Example: 5 − 2 = 3' },
+        { type: 'demo', ar: '🍎🍎🍎🍎🍎  −  🍎🍎  =  🍎🍎🍎', en: '🍎🍎🍎🍎🍎  −  🍎🍎  =  🍎🍎🍎' },
+      ],
+    },
+    add20: {
+      steps: [
+        { type: 'text', ar: 'الجمع حتى 20: مثال 8 + 7 = 15', en: 'Addition up to 20: e.g. 8 + 7 = 15' },
+      ],
+    },
+    letters: {
+      steps: [
+        { type: 'text', ar: 'الحروف العربية: أ، ب، ت، ث، ج', en: 'Arabic letters: أ، ب، ت، ث، ج' },
+      ],
+    },
+  };
+  const r = (n) => Math.floor(Math.random() * n);
+  function generateQuiz(skill_id) {
+    if (skill_id === 'count') {
+      const n = 1 + r(5);
+      return { question: { type: 'count_pick', value: n }, answer: n, skill_id };
+    }
+    if (skill_id === 'add10') {
+      const a = 1 + r(5), b = 1 + r(5);
+      const s = a + b;
+      if (s > 10) return generateQuiz('add10');
+      return { question: { type: 'math', a, b, op: '+' }, answer: s, skill_id };
+    }
+    if (skill_id === 'sub10') {
+      const a = 3 + r(8), b = 1 + r(a - 1);
+      return { question: { type: 'math', a, b, op: '−' }, answer: a - b, skill_id };
+    }
+    if (skill_id === 'add20') {
+      const a = 6 + r(8), b = 4 + r(8);
+      return { question: { type: 'math', a, b, op: '+' }, answer: a + b, skill_id };
+    }
+    if (skill_id === 'letters') {
+      const letters = ['أ', 'ب', 'ت', 'ث', 'ج'];
+      const pick = letters[r(letters.length)];
+      return { question: { type: 'pick_letter', value: pick }, answer: pick, skill_id };
+    }
+    throw new Error('unknown skill: ' + skill_id);
+  }
+  return {
+    skills,
+    lessons,
+    generateQuiz,
+    getSkill: (id) => skills.find(s => s.id === id),
+  };
+})();
+
+
+// محرك التعلم التكيفي (BKT + فتح المهارات)
+const ENGINE = (() => {
+  // معاملات BKT
+  const P_INIT    = 0.2;
+  const P_TRANSIT = 0.15;
+  const P_GUESS   = 0.2;
+  const P_SLIP    = 0.1;
+
+  const UNLOCK_AT   = 0.7;   // إتقان المتطلب السابق لفتح المهارة
+  const MASTERED_AT = 0.85;  // حد الإتقان
+
+  function pOf(map, id) {
+    const m = map[id];
+    return (m && typeof m.p === 'number') ? m.p : 0;
+  }
+
+  function updateMastery(prev, correct) {
+    prev = (prev == null) ? P_INIT : prev;
+    const p_obs = correct
+      ? (prev * (1 - P_SLIP)) / (prev * (1 - P_SLIP) + (1 - prev) * P_GUESS)
+      : (prev * P_SLIP) / (prev * P_SLIP + (1 - prev) * (1 - P_GUESS));
+    return p_obs + (1 - p_obs) * P_TRANSIT;
+  }
+
+  function isUnlocked(skill, masteryMap) {
+    return skill.prereqs.every(p => pOf(masteryMap, p) >= UNLOCK_AT);
+  }
+
+  function pickNextSkill(masteryMap) {
+    const unlocked = CONTENT.skills.filter(s => isUnlocked(s, masteryMap));
+    // نستبعد المهارات المتقنة، وإن أُتقنت كلها نعود للمراجعة
+    let pool = unlocked.filter(s => pOf(masteryMap, s.id) < MASTERED_AT);
+    if (!pool.length) pool = unlocked;
+
+    const scored = pool.map(s => {
+      const m = pOf(masteryMap, s.id);
+      // نفضّل المهارات داخل منطقة التعلم (0.3 - 0.85)
+      const inZone = (m >= 0.3 && m <= MASTERED_AT) ? 0 : 1;
+      return { skill: s, m, inZone };
+    }).sort((a, b) => a.inZone - b.inZone || a.m - b.m);
+
+    return scored.length ? scored[0].skill : null;
+  }
+
+  return { updateMastery, isUnlocked, pickNextSkill, MASTERED_AT };
+})();
+
+
+// طابور المزامنة (أفضل جهد) — كل شيء يُحفظ محليًا أولًا
+const SYNC = (() => {
+  // ⚠️ استبدل هاتين القيمتين بعد نشر Apps Script
+  const ENDPOINT = '__GAS_URL__';
+  const TOKEN    = '__TOKEN__';
+
+  const DEVICE_KEY = 'taallam_device_id';
+  let draining = false;
+
+  function configured() {
+    return ENDPOINT.indexOf('__') !== 0 && TOKEN.indexOf('__') !== 0;
+  }
+
+  function deviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_KEY);
+      if (!id) {
+        id = 'd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        localStorage.setItem(DEVICE_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      return 'd-unknown';
+    }
+  }
+
+  async function enqueue(type, payload) {
+    await DB.put('events', { type: type, payload: payload, ts: Date.now(), synced: 0 });
+  }
+
+  async function drain() {
+    if (draining) return { sent: 0, skipped: 'busy' };
+    if (!configured()) return { sent: 0, skipped: 'not_configured' };
+    if (!navigator.onLine) return { sent: 0, skipped: 'offline' };
+
+    draining = true;
+    try {
+      let total = 0;
+      for (let round = 0; round < 20; round++) {
+        const all = await DB.getAll('events');
+        const pending = all.filter(e => !e.synced);
+        if (pending.length === 0) break;
+        const batch = pending.slice(0, 200);
+
+        const res = await fetch(ENDPOINT, {
+          method: 'POST',
+          // text/plain يتفادى CORS preflight الذي لا يدعمه GAS
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ token: TOKEN, device: deviceId(), events: batch }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+
+        // لا نعتبر الإرسال ناجحًا إلا إذا أكّد الخادم ذلك فعلًا
+        const data = await res.json();
+        if (!data || data.ok !== true) {
+          throw new Error((data && data.error) || 'server rejected');
+        }
+
+        for (const e of batch) {
+          e.synced = 1;
+          await DB.put('events', e);
+        }
+        total += batch.length;
+      }
+      return total ? { sent: total } : { sent: 0, empty: true };
+    } catch (err) {
+      console.warn('sync failed:', err);
+      return { sent: 0, error: err.message };
+    } finally {
+      draining = false;
+    }
+  }
+
+  function setup() {
+    window.addEventListener('online', () => { drain(); });
+    setInterval(() => { drain(); }, 60000);
+  }
+
+  return { enqueue, drain, setup };
+})();
+
+
+(function () {
+  const app = document.getElementById('app');
+  const t = I18N.t;
+
+  const state = {
+    screen: 'welcome',
+    profile: null,
+    currentSkill: null,
+    currentQuestion: null,
+    lessonStep: 0,
+    diagnosticIndex: 0,
+    theta: 0,
+  };
+
+  let answering = false; // يمنع تسجيل الإجابة مرتين عند الضغط السريع
+
+  // ---- مساعدات عامة ----
+  function el(tag, attrs, children) {
+    attrs = attrs || {};
+    children = children || [];
+    const e = document.createElement(tag);
+    Object.entries(attrs).forEach(([k, v]) => {
+      if (k === 'text') e.textContent = v;
+      else if (k === 'onclick') e.onclick = v;
+      else if (k === 'class') e.className = v;
+      else e.setAttribute(k, v);
+    });
+    (Array.isArray(children) ? children : [children]).forEach(c => {
+      if (typeof c === 'string') e.appendChild(document.createTextNode(c));
+      else if (c) e.appendChild(c);
+    });
+    return e;
+  }
+
+  function flash(msg, cls) {
+    const f = document.createElement('div');
+    f.className = 'flash ' + cls;
+    f.textContent = msg;
+    document.body.appendChild(f);
+    setTimeout(() => f.remove(), 1200);
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+
+  // سهم الرجوع يتجه حسب اتجاه اللغة
+  function backLabel() {
+    return (I18N.getLang() === 'ar' ? '→ ' : '← ') + t('back');
+  }
+
+  // يحمي المعادلات (2 + 3 = 5) من الانعكاس داخل النص العربي
+  function fixMath(text) {
+    return text.replace(/\d+(?:\s*[+−\-=×÷]\s*\d+)+/g, m => '\u202A' + m + '\u202C');
+  }
+
+  function masteryOf(m) {
+    return (m && typeof m.p === 'number') ? m.p : 0;
+  }
+
+  // ---- شاشة الترحيب ----
+  function renderWelcome() {
+    app.innerHTML = '';
+    app.appendChild(el('div', { class: 'screen center' }, [
+      el('h1', { text: '📚 ' + t('app_title') }),
+      el('p', { class: 'muted', text: t('choose_lang') }),
+      el('div', { class: 'btn-row' }, [
+        el('button', { class: 'btn', onclick: () => startLang('ar'), text: 'العربية' }),
+        el('button', { class: 'btn', onclick: () => startLang('en'), text: 'English' }),
+      ]),
+    ]));
+  }
+
+  async function startLang(lang) {
+    I18N.setLang(lang);
+    state.profile = (await DB.get('profile', 'me')) || { id: 'me', lang: lang, diagnosticDone: false };
+    state.profile.lang = lang;
+    await DB.put('profile', state.profile);
+    if (state.profile.diagnosticDone) {
+      state.screen = 'home';
+    } else {
+      state.screen = 'diagnostic';
+      state.diagnosticIndex = 0;
+      state.theta = 0;
+    }
+    render();
+  }
+
+  // ---- التشخيص التكيفي (IRT مبسّط) ----
+  function pickDiagnosticSkill() {
+    if (state.diagnosticIndex === 0) return CONTENT.getSkill('count');
+    if (state.diagnosticIndex === 1) return CONTENT.getSkill('add10');
+    const target = Math.max(0.15, Math.min(0.7, 0.35 + state.theta * 0.3));
+    return CONTENT.skills.reduce((best, s) =>
+      Math.abs(s.difficulty - target) < Math.abs(best.difficulty - target) ? s : best
+    );
+  }
+
+  function renderDiagnostic() {
+    if (state.diagnosticIndex >= 8) { finishDiagnostic(); return; }
+    const skill = pickDiagnosticSkill();
+    const q = CONTENT.generateQuiz(skill.id);
+    state.currentQuestion = q;
+    app.innerHTML = '';
+    app.appendChild(el('div', { class: 'screen' }, [
+      el('div', { class: 'progress' }, [
+        el('div', { class: 'progress-bar', style: 'width:' + ((state.diagnosticIndex / 8) * 100) + '%' }),
+      ]),
+      el('h2', { text: t('diagnostic') }),
+      renderQuestion(q),
+    ]));
+  }
+
+  async function finishDiagnostic() {
+    state.profile.diagnosticDone = true;
+    state.profile.theta = state.theta;
+    await DB.put('profile', state.profile);
+    state.screen = 'home';
+    render();
+  }
+
+  // ---- عرض السؤال ----
+  function renderQuestion(q) {
+    const wrap = el('div', { class: 'question' });
+
+    if (q.question.type === 'math') {
+      const a = q.question.a, b = q.question.b, op = q.question.op;
+      // dir=ltr: لكي تظهر المعادلة 5 − 2 وليس 2 − 5 في الواجهة العربية
+      wrap.appendChild(el('p', { class: 'qtext', dir: 'ltr', text: a + ' ' + op + ' ' + b + ' = ?' }));
+      const opts = [q.answer];
+      while (opts.length < 4) {
+        const d = q.answer + (Math.floor(Math.random() * 5) - 2);
+        if (d >= 0 && !opts.includes(d)) opts.push(d);
+      }
+      const row = el('div', { class: 'options' });
+      shuffle(opts).forEach(o => row.appendChild(el('button', {
+        class: 'option', onclick: () => answerQuestion(o, q.answer), text: String(o),
+      })));
+      wrap.appendChild(row);
+    }
+    else if (q.question.type === 'count_pick') {
+      const n = q.question.value;
+      wrap.appendChild(el('p', {
+        class: 'qtext',
+        text: I18N.getLang() === 'ar' ? 'اختر الرقم ' + n : 'Pick number ' + n,
+      }));
+      const row = el('div', { class: 'options' });
+      for (let i = 1; i <= 5; i++) {
+        row.appendChild(el('button', {
+          class: 'option', onclick: () => answerQuestion(i, n), text: String(i),
+        }));
+      }
+      wrap.appendChild(row);
+    }
+    else if (q.question.type === 'pick_letter') {
+      const target = q.question.value;
+      wrap.appendChild(el('p', {
+        class: 'qtext',
+        text: I18N.getLang() === 'ar' ? 'اختر الحرف ' + target : 'Pick letter ' + target,
+      }));
+      const row = el('div', { class: 'options' });
+      shuffle(['أ', 'ب', 'ت', 'ث', 'ج']).forEach(l => row.appendChild(el('button', {
+        class: 'option', onclick: () => answerQuestion(l, target), text: l,
+      })));
+      wrap.appendChild(row);
+    }
+    return wrap;
+  }
+
+  // ---- تسجيل الإجابة (محليًا أولًا) ----
+  async function answerQuestion(answer, correctAnswer) {
+    if (answering) return;
+    answering = true;
+    try {
+      const correct = answer === correctAnswer;
+      const q = state.currentQuestion;
+
+      // 1. تحديث الإتقان محليًا (المصدر الأساسي)
+      const prev = await DB.get('mastery', q.skill_id);
+      const newP = ENGINE.updateMastery(prev ? prev.p : null, correct);
+      await DB.put('mastery', {
+        skill_id: q.skill_id,
+        p: newP,
+        attempts: ((prev && prev.attempts) || 0) + 1,
+        last_seen: Date.now(),
+      });
+
+      // 2. وضع الحدث في طابور المزامنة
+      await SYNC.enqueue('response', { skill_id: q.skill_id, correct: correct, ts: Date.now() });
+
+      // 3. تحديث الواجهة
+      if (state.screen === 'diagnostic') {
+        state.theta += correct ? 0.3 : -0.3;
+        state.diagnosticIndex++;
+        render();
+      } else {
+        flash(correct ? t('correct') : t('wrong'), correct ? 'ok' : 'err');
+        render(); // سؤال جديد فورًا
+      }
+    } catch (err) {
+      console.error('answer failed:', err);
+    } finally {
+      answering = false;
+    }
+  }
+
+  // ---- الرئيسية ----
+  async function renderHome() {
+    const mastery = await DB.getAll('mastery');
+    const map = {};
+    mastery.forEach(m => { map[m.skill_id] = m; });
+    const next = ENGINE.pickNextSkill(map);
+
+    app.innerHTML = '';
+    app.appendChild(el('div', { class: 'screen' }, [
+      el('div', { class: 'topbar' }, [
+        el('h1', { text: '📚 ' + t('app_title') }),
+        el('button', { class: 'btn small', onclick: () => { state.screen = 'settings'; render(); }, text: '⚙' }),
+      ]),
+      el('div', { class: 'offline-banner', text: navigator.onLine ? '' : '📴 ' + t('offline') }),
+      el('div', { class: 'section' }, [
+        el('h2', { text: t('math') }),
+        ...CONTENT.skills.filter(s => s.subject === 'math').map(s => renderSkillCard(s, map)),
+      ]),
+      el('div', { class: 'section' }, [
+        el('h2', { text: t('reading') }),
+        ...CONTENT.skills.filter(s => s.subject === 'reading').map(s => renderSkillCard(s, map)),
+      ]),
+      el('div', { class: 'actions' }, [
+        el('button', {
+          class: 'btn',
+          onclick: () => {
+            if (!next) return;
+            state.currentSkill = next;
+            state.lessonStep = 0;
+            state.screen = 'lesson';
+            render();
+          },
+          text: next ? t('continue') + ' → ' + t(next.title_key) : t('mastered'),
+        }),
+      ]),
+    ]));
+  }
+
+  function renderSkillCard(skill, map) {
+    const p = masteryOf(map[skill.id]);
+    let status;
+    if (p >= ENGINE.MASTERED_AT)      status = t('mastered');
+    else if (p > 0.05)                status = t('in_progress');
+    else if (ENGINE.isUnlocked(skill, map)) status = t('available');
+    else                              status = t('locked');
+    return el('div', { class: 'card' }, [
+      el('div', { class: 'card-title', text: t(skill.title_key) }),
+      el('div', { class: 'card-bar' }, [
+        el('div', { class: 'card-bar-fill', style: 'width:' + Math.round(p * 100) + '%' }),
+      ]),
+      el('div', { class: 'card-meta', text: Math.round(p * 100) + '% · ' + status }),
+    ]);
+  }
+
+  // ---- الدرس النظري ----
+  function renderLesson() {
+    const skill = state.currentSkill;
+    const lesson = skill && CONTENT.lessons[skill.id];
+    if (!lesson) { state.screen = skill ? 'practice' : 'home'; render(); return; }
+    const steps = lesson.steps;
+    const step = steps[state.lessonStep] || steps[0];
+    const isAr = I18N.getLang() === 'ar';
+    let text = isAr ? step.ar : step.en;
+    const attrs = { class: 'qtext' };
+    if (step.type === 'demo') attrs.dir = 'ltr';   // الصور والعمليات تُقرأ من اليسار لليمين
+    else if (isAr) text = fixMath(text);
+    attrs.text = text;
+
+    app.innerHTML = '';
+    app.appendChild(el('div', { class: 'screen' }, [
+      el('div', { class: 'topbar' }, [
+        el('button', {
+          class: 'btn small',
+          onclick: () => { state.screen = 'home'; state.lessonStep = 0; render(); },
+          text: backLabel(),
+        }),
+        el('h2', { text: t(skill.title_key) }),
+      ]),
+      el('p', attrs),
+      el('div', { class: 'actions' }, [
+        el('button', {
+          class: 'btn',
+          onclick: () => {
+            if (state.lessonStep + 1 < steps.length) { state.lessonStep++; render(); }
+            else { state.lessonStep = 0; state.screen = 'practice'; render(); }
+          },
+          text: t('next'),
+        }),
+      ]),
+    ]));
+  }
+
+  // ---- التمرين ----
+  function renderPractice() {
+    const skill = state.currentSkill;
+    if (!skill) { state.screen = 'home'; render(); return; }
+    const q = CONTENT.generateQuiz(skill.id);
+    state.currentQuestion = q;
+    app.innerHTML = '';
+    app.appendChild(el('div', { class: 'screen' }, [
+      el('div', { class: 'topbar' }, [
+        el('button', {
+          class: 'btn small',
+          onclick: () => { state.screen = 'home'; render(); },
+          text: backLabel(),
+        }),
+        el('h2', { text: t(skill.title_key) }),
+      ]),
+      renderQuestion(q),
+    ]));
+  }
+
+  // ---- الإعدادات ----
+  function renderSettings() {
+    app.innerHTML = '';
+    app.appendChild(el('div', { class: 'screen' }, [
+      el('div', { class: 'topbar' }, [
+        el('button', {
+          class: 'btn small',
+          onclick: () => { state.screen = 'home'; render(); },
+          text: backLabel(),
+        }),
+        el('h2', { text: t('settings') }),
+      ]),
+      el('div', { class: 'section' }, [
+        el('p', { text: t('language') }),
+        el('div', { class: 'btn-row' }, [
+          el('button', { class: 'btn small', onclick: () => switchLang('ar'), text: 'العربية' }),
+          el('button', { class: 'btn small', onclick: () => switchLang('en'), text: 'English' }),
+        ]),
+      ]),
+      el('div', { class: 'section' }, [
+        el('button', {
+          class: 'btn',
+          onclick: async () => {
+            const r = await SYNC.drain();
+            if (r.error)                              flash(t('sync_failed'), 'err');
+            else if (r.skipped === 'not_configured')  flash(t('sync_not_set'), 'err');
+            else if (r.skipped === 'offline')         flash(t('offline'), 'err');
+            else if (r.sent)                          flash(t('synced'), 'ok');
+            else                                      flash(t('nothing_to_sync'), 'ok');
+          },
+          text: t('sync_now'),
+        }),
+      ]),
+    ]));
+  }
+
+  async function switchLang(lang) {
+    I18N.setLang(lang);
+    if (state.profile) {
+      state.profile.lang = lang;
+      await DB.put('profile', state.profile);
+    }
+    state.screen = 'home';
+    render();
+  }
+
+  // ---- المُوجّه الرئيسي ----
+  function render() {
+    let p;
+    if (state.screen === 'welcome')         p = renderWelcome();
+    else if (state.screen === 'diagnostic') p = renderDiagnostic();
+    else if (state.screen === 'home')       p = renderHome();
+    else if (state.screen === 'lesson')     p = renderLesson();
+    else if (state.screen === 'practice')   p = renderPractice();
+    else if (state.screen === 'settings')   p = renderSettings();
+    Promise.resolve(p).catch(err => console.error('render failed:', err));
+  }
+
+  // ---- التهيئة ----
+  async function init() {
+    try {
+      await DB.init();
+    } catch (err) {
+      console.error('DB init failed:', err);
+      app.innerHTML = '';
+      app.appendChild(el('div', { class: 'screen center' }, [el('p', { text: t('storage_error') })]));
+      return;
+    }
+    SYNC.setup();
+
+    const profile = await DB.get('profile', 'me');
+    if (profile && profile.diagnosticDone) {
+      I18N.setLang(profile.lang || 'ar');
+      state.profile = profile;
+      state.screen = 'home';
+    } else if (profile && profile.lang) {
+      I18N.setLang(profile.lang);
+      state.profile = profile;
+      state.screen = 'diagnostic';
+    } else {
+      state.screen = 'welcome';
+    }
+    render();
+  }
+
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW:', err));
+  }
+
+  window.addEventListener('online',  () => { if (state.screen === 'home') render(); });
+  window.addEventListener('offline', () => { if (state.screen === 'home') render(); });
+
+  init();
+})();
+
+  </script>
+</body>
+</html>
